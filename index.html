@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>AV Zoom — Mobile Camera &amp; Recorder</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131926;
+      --panel-2: #192234;
+      --border: #26324a;
+      --text: #e8eef9;
+      --muted: #8ea0be;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 12px;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .container { max-width: 780px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    header h1 { font-size: 1.15rem; font-weight: 700; }
+    header p { font-size: 0.76rem; color: var(--muted); }
+    .badge {
+      font-size: 0.72rem; padding: 4px 10px; border-radius: 999px;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--accent); font-weight: 600;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 12px;
+    }
+    .viewport-wrap {
+      position: relative; width: 100%; aspect-ratio: 4/3;
+      background: #05080e; border-radius: 12px; overflow: hidden;
+      border: 1px solid var(--border); touch-action: none; user-select: none;
+    }
+    #sceneCanvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #webcamVideo { display: none; }
+    .hud-top {
+      position: absolute; top: 8px; left: 8px; right: 8px;
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      pointer-events: none; z-index: 5; flex-wrap: wrap;
+    }
+    .hud-pill {
+      background: rgba(11, 15, 23, 0.82); backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.14); padding: 4px 10px;
+      border-radius: 999px; font-size: 0.74rem; font-weight: 600;
+    }
+    .rec-pill {
+      display: none; align-items: center; gap: 6px;
+      background: rgba(239, 68, 68, 0.92); color: #fff;
+      padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+    }
+    .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: blink 1s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.25} }
+
+    .hud-bottom {
+      position: absolute; bottom: 8px; left: 10px; right: 10px;
+      display: flex; align-items: center; gap: 10px; z-index: 6;
+      background: rgba(11, 15, 23, 0.82); backdrop-filter: blur(6px);
+      border: 1px solid rgba(255,255,255,0.14); padding: 7px 11px; border-radius: 10px;
+    }
+    .hud-bottom label { font-size: 0.74rem; color: var(--muted); }
+    .hud-bottom input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .zoom-val { font-weight: 700; color: var(--accent); min-width: 40px; text-align: right; font-size: 0.85rem; }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    button {
+      flex: 1; min-width: 105px;
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 12px; font-size: 0.86rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    button.record { background: #dc2626; border-color: #f87171; color: #fff; }
+    button.recording { background: #991b1b; border-color: #ef4444; color: #fff; }
+    button.active { background: #15803d; border-color: #22c55e; color: #fff; }
+
+    .meter-bar-bg {
+      height: 7px; background: #090d14; border-radius: 99px; overflow: hidden;
+      margin-top: 6px; border: 1px solid var(--border);
+    }
+    .meter-bar-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #38bdf8); transition: width 0.06s linear;
+    }
+    .recorded-box {
+      display: none; margin-top: 12px; padding: 10px;
+      background: var(--panel-2); border: 1px solid var(--green); border-radius: 12px;
+    }
+    .recorded-box video { width: 100%; border-radius: 8px; background: #000; max-height: 320px; margin-top: 8px; }
+    canvas.polar {
+      width: 100%; height: 175px; background: #090d14;
+      border-radius: 10px; border: 1px solid var(--border); display: block;
+    }
+    .status { font-size: 0.76rem; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>AV Zoom Camera</h1>
+      <p>Pinch to zoom video &amp; focus live audio · IEEE SP Cup 2026</p>
+    </div>
+    <span class="badge" id="modeBadge">Ready</span>
+  </header>
+
+  <div class="card">
+    <div class="viewport-wrap" id="viewport">
+      <video id="webcamVideo" autoplay playsinline muted></video>
+      <canvas id="sceneCanvas" width="800" height="600"></canvas>
+      <div class="hud-top">
+        <div class="hud-pill" id="focusPill">Focus: 90°</div>
+        <div class="rec-pill" id="recPill"><span class="rec-dot"></span><span id="recTimer">REC 00:00</span></div>
+        <div class="hud-pill" id="fovPill">FOV: ±30°</div>
+      </div>
+      <div class="hud-bottom">
+        <label for="zoomSlider">Zoom</label>
+        <input type="range" id="zoomSlider" min="1.0" max="4.0" step="0.1" value="1.0" />
+        <span class="zoom-val" id="zoomLabel">1.0x</span>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="camBtn" class="primary">Start Camera + Mic</button>
+      <button id="flipBtn" disabled>Flip Cam</button>
+      <button id="recBtn" class="record" disabled>● Record</button>
+    </div>
+
+    <div id="micWrap" style="display:none; margin-top:10px;">
+      <div style="display:flex; justify-content:space-between; font-size:0.74rem; color:var(--muted);">
+        <span id="micInfo">Mic Active</span>
+        <span id="micBoost">Audio Focus: +0.0 dB</span>
+      </div>
+      <div class="meter-bar-bg"><div class="meter-bar-fill" id="micFill"></div></div>
+    </div>
+
+    <div class="recorded-box" id="recBox">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <strong style="font-size:0.84rem; color:var(--green);">Recorded Video (AV-Zoomed)</strong>
+        <button id="saveBtn" class="active" style="flex:0 0 auto; padding:7px 14px; font-size:0.8rem;">Save Video</button>
+      </div>
+      <video id="recVideo" controls playsinline></video>
+    </div>
+
+    <div class="status" id="status">Tap "Start Camera + Mic", then pinch with two fingers or drag the zoom slider while recording.</div>
+  </div>
+
+  <div class="card">
+    <div style="font-size:0.78rem; color:var(--muted); margin-bottom:8px; font-weight:600; text-transform:uppercase;">
+      Live 2-Mic Polar Beampattern &amp; Audio FOV Cone (d = 8 cm)
+    </div>
+    <canvas class="polar" id="polarCanvas" width="480" height="175"></canvas>
+  </div>
+</div>
+
+<script>
+const state = {
+  azimuth: 90.0,
+  zoom: 1.0,
+  facingMode: 'environment',
+  camOn: false,
+  stream: null,
+  audioCtx: null,
+  nodes: null,
+  audioDest: null,
+  analyser: null,
+  recorder: null,
+  chunks: [],
+  blobUrl: null,
+  ext: 'webm',
+  recStart: 0,
+  recTimerId: null,
+  pinchDist: null,
+  pinchZoom: 1.0,
+};
+
+const sceneCanvas = document.getElementById('sceneCanvas');
+const sctx = sceneCanvas.getContext('2d');
+const polarCanvas = document.getElementById('polarCanvas');
+const pctx = polarCanvas.getContext('2d');
+const video = document.getElementById('webcamVideo');
+
+function azToNormX(az) { return (150 - az) / 120; }
+function normXToAz(nx) { return Math.max(30, Math.min(150, 150 - nx * 120)); }
+
+function updateAudioZoom() {
+  if (!state.nodes || !state.audioCtx) return;
+  const now = state.audioCtx.currentTime;
+  const zi = Math.max(0, Math.min(1, (state.zoom - 1.0) / 3.0));
+
+  // 2-mic steering delay (d = 8 cm, c = 340 m/s)
+  const tau = (0.08 * Math.cos(state.azimuth * Math.PI / 180)) / 340.0;
+  const base = 0.002;
+  state.nodes.delayL.delayTime.setTargetAtTime(base + tau / 2, now, 0.02);
+  state.nodes.delayR.delayTime.setTargetAtTime(base - tau / 2, now, 0.02);
+
+  // Zoom-controlled wet/dry blend + speech-band focus (300-3400 Hz)
+  state.nodes.dryGain.gain.setTargetAtTime(1.0 - 0.85 * zi, now, 0.03);
+  state.nodes.wetGain.gain.setTargetAtTime(0.15 + 1.75 * zi, now, 0.03);
+  state.nodes.speechBP.Q.setTargetAtTime(0.5 + 1.2 * zi, now, 0.03);
+
+  document.getElementById('micBoost').textContent = `Audio Focus: +${(zi * 6.0).toFixed(1)} dB`;
+}
+
+function setupAudio(stream) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  state.audioCtx = new AC();
+  const src = state.audioCtx.createMediaStreamSource(stream);
+  const ch = stream.getAudioTracks()[0]?.getSettings()?.channelCount || 1;
+
+  const splitter = state.audioCtx.createChannelSplitter(2);
+  src.connect(splitter);
+
+  const delayL = state.audioCtx.createDelay(0.05);
+  const delayR = state.audioCtx.createDelay(0.05);
+  splitter.connect(delayL, 0);
+  splitter.connect(delayR, ch >= 2 ? 1 : 0);
+
+  const sum = state.audioCtx.createGain(); sum.gain.value = 0.5;
+  delayL.connect(sum); delayR.connect(sum);
+
+  const hp = state.audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
+  const speechBP = state.audioCtx.createBiquadFilter(); speechBP.type = 'bandpass'; speechBP.frequency.value = 1400; speechBP.Q.value = 0.7;
+  const comp = state.audioCtx.createDynamicsCompressor(); comp.threshold.value = -24; comp.ratio.value = 4;
+
+  const wetGain = state.audioCtx.createGain();
+  const dryGain = state.audioCtx.createGain();
+  const master = state.audioCtx.createGain();
+
+  sum.connect(hp); hp.connect(speechBP); speechBP.connect(comp); comp.connect(wetGain); wetGain.connect(master);
+  src.connect(dryGain); dryGain.connect(master);
+
+  const analyser = state.audioCtx.createAnalyser(); analyser.fftSize = 256;
+  const dest = state.audioCtx.createMediaStreamDestination();
+  master.connect(analyser); master.connect(dest);
+
+  state.nodes = { delayL, delayR, speechBP, wetGain, dryGain };
+  state.audioDest = dest;
+  state.analyser = analyser;
+
+  document.getElementById('micWrap').style.display = 'block';
+  document.getElementById('micInfo').textContent = ch >= 2 ? '2-Mic Stereo Beamforming' : '1-Mic Speech-Focus AV-Zoom';
+  updateAudioZoom();
+}
+
+function drawPolar() {
+  const W = polarCanvas.width, H = polarCanvas.height;
+  pctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H - 16, R = Math.min(W * 0.42, H - 28);
+  const fovHalf = 120 / (2 * state.zoom);
+  const zi = Math.max(0, Math.min(1, (state.zoom - 1.0) / 3.0));
+
+  pctx.strokeStyle = 'rgba(148,163,184,0.18)'; pctx.lineWidth = 1;
+  for (const f of [0.33, 0.66, 1.0]) { pctx.beginPath(); pctx.arc(cx, cy, R * f, Math.PI, 0); pctx.stroke(); }
+  for (const d of [0, 30, 60, 90, 120, 150, 180]) {
+    const r = d * Math.PI / 180;
+    pctx.beginPath(); pctx.moveTo(cx, cy); pctx.lineTo(cx + R * Math.cos(r), cy - R * Math.sin(r)); pctx.stroke();
+  }
+
+  // FOV shaded cone
+  const a1 = Math.max(0, state.azimuth - fovHalf) * Math.PI / 180;
+  const a2 = Math.min(180, state.azimuth + fovHalf) * Math.PI / 180;
+  pctx.fillStyle = 'rgba(56,189,248,0.16)';
+  pctx.beginPath(); pctx.moveTo(cx, cy); pctx.arc(cx, cy, R, -a2, -a1); pctx.closePath(); pctx.fill();
+
+  // Stage 2 zoomed beampattern (client-side 1.5 kHz 2-mic array * FOV mask)
+  const k = 2 * Math.PI * 1500 * 0.08 / 340;
+  const cosT = Math.cos(state.azimuth * Math.PI / 180);
+  pctx.strokeStyle = '#38bdf8'; pctx.lineWidth = 2.5;
+  pctx.beginPath();
+  for (let ang = 0; ang <= 180; ang += 2) {
+    const rad = ang * Math.PI / 180;
+    const das = Math.abs(Math.cos(0.5 * k * (Math.cos(rad) - cosT)));
+    const dist = Math.abs(ang - state.azimuth);
+    const mask = 1 / (1 + Math.exp((0.08 + 0.25 * zi) * (dist - fovHalf)));
+    const val = Math.max(0.06, (1 - zi) + zi * das * mask);
+    const x = cx + R * val * Math.cos(rad), y = cy - R * val * Math.sin(rad);
+    if (ang === 0) pctx.moveTo(x, y); else pctx.lineTo(x, y);
+  }
+  pctx.stroke();
+}
+
+function drawFrame() {
+  const W = sceneCanvas.width, H = sceneCanvas.height;
+  sctx.clearRect(0, 0, W, H);
+  const Z = state.zoom;
+  const fx = azToNormX(state.azimuth);
+
+  if (state.camOn && video.readyState >= 2) {
+    const vw = video.videoWidth || W, vh = video.videoHeight || H;
+    const cw = vw / Z, ch = vh / Z;
+    const cx = Math.max(cw / 2, Math.min(vw - cw / 2, fx * vw));
+    const sx = Math.max(0, Math.min(vw - cw, cx - cw / 2));
+    const sy = Math.max(0, Math.min(vh - ch, vh / 2 - ch / 2));
+    sctx.drawImage(video, sx, sy, cw, ch, 0, 0, W, H);
+
+    if (state.analyser) {
+      const buf = new Uint8Array(state.analyser.frequencyBinCount);
+      state.analyser.getByteTimeDomainData(buf);
+      let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
+      document.getElementById('micFill').style.width = `${Math.min(100, Math.sqrt(s / buf.length) * 450).toFixed(0)}%`;
+    }
+  } else {
+    sctx.fillStyle = '#090e18'; sctx.fillRect(0, 0, W, H);
+    sctx.fillStyle = '#64748b'; sctx.font = '600 20px sans-serif'; sctx.textAlign = 'center';
+    sctx.fillText('Tap "Start Camera + Mic" below', W / 2, H / 2);
+  }
+
+  // Focus reticle
+  const bw = Math.max(90, 220 / Z), bh = Math.max(90, 190 / Z);
+  const rx = W / 2, ry = H / 2;
+  sctx.strokeStyle = 'rgba(56,189,248,0.85)'; sctx.lineWidth = 2; sctx.setLineDash([8, 5]);
+  sctx.strokeRect(rx - bw / 2, ry - bh / 2, bw, bh); sctx.setLineDash([]);
+
+  const t = 14; sctx.strokeStyle = '#22c55e'; sctx.lineWidth = 3;
+  for (const [x, y, dx, dy] of [
+    [rx - bw/2, ry - bh/2, 1, 1], [rx + bw/2, ry - bh/2, -1, 1],
+    [rx - bw/2, ry + bh/2, 1, -1], [rx + bw/2, ry + bh/2, -1, -1],
+  ]) {
+    sctx.beginPath(); sctx.moveTo(x, y + dy * t); sctx.lineTo(x, y); sctx.lineTo(x + dx * t, y); sctx.stroke();
+  }
+
+  if (state.camOn) {
+    sctx.fillStyle = 'rgba(11,15,23,0.68)'; sctx.fillRect(12, H - 36, 200, 24);
+    sctx.fillStyle = '#38bdf8'; sctx.font = '600 13px sans-serif'; sctx.textAlign = 'left';
+    sctx.fillText(`AV-Zoom ${Z.toFixed(1)}x · θ=${state.azimuth.toFixed(0)}°`, 20, H - 19);
+  }
+  requestAnimationFrame(drawFrame);
+}
+
+function updateHUD() {
+  const fov = (120 / (2 * state.zoom)).toFixed(0);
+  document.getElementById('focusPill').textContent = `Focus: ${state.azimuth.toFixed(0)}°`;
+  document.getElementById('fovPill').textContent = `FOV: ±${fov}°`;
+  document.getElementById('zoomLabel').textContent = `${state.zoom.toFixed(1)}x`;
+  document.getElementById('zoomSlider').value = state.zoom;
+  updateAudioZoom();
+  drawPolar();
+}
+
+async function startCam() {
+  stopCam();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: state.facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: { channelCount: { ideal: 2 }, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    state.stream = stream;
+    video.srcObject = stream;
+    await video.play();
+    state.camOn = true;
+    setupAudio(stream);
+    document.getElementById('camBtn').textContent = 'Stop Camera';
+    document.getElementById('camBtn').classList.remove('primary');
+    document.getElementById('flipBtn').disabled = false;
+    document.getElementById('recBtn').disabled = false;
+    document.getElementById('modeBadge').textContent = state.facingMode === 'environment' ? 'Rear Cam' : 'Front Cam';
+    document.getElementById('status').textContent = 'Camera ready! Tap ● Record, then pinch to zoom video & audio.';
+  } catch (e) {
+    document.getElementById('status').textContent = 'Camera/Mic error: ' + e.message;
+    alert('Allow camera & microphone access in your browser: ' + e.message);
+  }
+}
+
+function stopCam() {
+  if (state.recorder && state.recorder.state === 'recording') stopRec();
+  state.stream?.getTracks().forEach(t => t.stop());
+  state.stream = null;
+  state.audioCtx?.close().catch(() => {});
+  state.audioCtx = null; state.nodes = null; state.audioDest = null; state.analyser = null;
+  state.camOn = false;
+  document.getElementById('camBtn').textContent = 'Start Camera + Mic';
+  document.getElementById('camBtn').classList.add('primary');
+  document.getElementById('flipBtn').disabled = true;
+  document.getElementById('recBtn').disabled = true;
+  document.getElementById('micWrap').style.display = 'none';
+  document.getElementById('modeBadge').textContent = 'Ready';
+}
+
+function startRec() {
+  if (!state.camOn || !state.audioDest) return;
+  if (state.audioCtx?.state === 'suspended') state.audioCtx.resume();
+  const combined = new MediaStream([
+    ...sceneCanvas.captureStream(30).getVideoTracks(),
+    ...state.audioDest.stream.getAudioTracks(),
+  ]);
+  const types = [['video/mp4;codecs=avc1,mp4a.40.2','mp4'],['video/mp4','mp4'],['video/webm;codecs=vp8,opus','webm'],['video/webm','webm']];
+  let mt = ''; state.ext = 'webm';
+  for (const [t, ext] of types) { if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) { mt = t; state.ext = ext; break; } }
+
+  state.chunks = [];
+  state.recorder = mt ? new MediaRecorder(combined, { mimeType: mt }) : new MediaRecorder(combined);
+  state.recorder.ondataavailable = (e) => { if (e.data?.size > 0) state.chunks.push(e.data); };
+  state.recorder.onstop = () => {
+    const blob = new Blob(state.chunks, { type: mt || 'video/webm' });
+    if (state.blobUrl) URL.revokeObjectURL(state.blobUrl);
+    state.blobUrl = URL.createObjectURL(blob);
+    document.getElementById('recVideo').src = state.blobUrl;
+    document.getElementById('recBox').style.display = 'block';
+    document.getElementById('status').textContent = `Saved ${(blob.size / (1024*1024)).toFixed(2)} MB video! Tap Save Video to download.`;
+  };
+  state.recorder.start(250);
+  state.recStart = Date.now();
+  document.getElementById('recPill').style.display = 'flex';
+  document.getElementById('recBtn').textContent = '■ Stop';
+  document.getElementById('recBtn').classList.add('recording');
+  state.recTimerId = setInterval(() => {
+    const s = Math.floor((Date.now() - state.recStart) / 1000);
+    document.getElementById('recTimer').textContent = `REC ${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+  }, 500);
+}
+
+function stopRec() {
+  if (state.recorder?.state === 'recording') state.recorder.stop();
+  clearInterval(state.recTimerId);
+  document.getElementById('recPill').style.display = 'none';
+  document.getElementById('recBtn').textContent = '● Record';
+  document.getElementById('recBtn').classList.remove('recording');
+}
+
+// Pinch-to-Zoom & Tap-to-Focus
+const vp = document.getElementById('viewport');
+vp.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 2) {
+    e.preventDefault();
+    state.pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    state.pinchZoom = state.zoom;
+  }
+}, { passive: false });
+vp.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2 && state.pinchDist) {
+    e.preventDefault();
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    state.zoom = Math.max(1.0, Math.min(4.0, +(state.pinchZoom * (d / state.pinchDist)).toFixed(2)));
+    updateHUD();
+  }
+}, { passive: false });
+vp.addEventListener('touchend', () => { state.pinchDist = null; });
+vp.addEventListener('click', (e) => {
+  if (e.target.closest('.hud-bottom')) return;
+  const r = sceneCanvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  state.azimuth = Math.round(normXToAz(azToNormX(state.azimuth) + (nx - 0.5) / state.zoom));
+  updateHUD();
+});
+
+document.getElementById('zoomSlider').addEventListener('input', (e) => { state.zoom = parseFloat(e.target.value); updateHUD(); });
+document.getElementById('camBtn').addEventListener('click', () => state.camOn ? stopCam() : startCam());
+document.getElementById('flipBtn').addEventListener('click', () => { state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment'; startCam(); });
+document.getElementById('recBtn').addEventListener('click', () => state.recorder?.state === 'recording' ? stopRec() : startRec());
+document.getElementById('saveBtn').addEventListener('click', () => {
+  if (!state.blobUrl) return;
+  const a = document.createElement('a'); a.href = state.blobUrl; a.download = `av_zoom_${Date.now()}.${state.ext}`; a.click();
+});
+
+updateHUD();
+drawFrame();
+</script>
+</body>
+</html>
